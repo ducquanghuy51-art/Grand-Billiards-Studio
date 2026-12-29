@@ -166,6 +166,8 @@ const SectionHeading: React.FC<{ children: React.ReactNode }> = ({ children }) =
 /* ===================== 1. MATCH & MODE CONFIG MODAL ===================== */
 
 interface MatchConfigModalProps {
+  sensitivity: number;
+  onSensitivity: (v: number) => void;
   open: boolean;
   currentConfig: MatchConfig;
   showBalklineZones: boolean;
@@ -180,7 +182,7 @@ export const MatchConfigModal: React.FC<MatchConfigModalProps> = ({
   showBalklineZones,
   careerStats,
   onClose,
-  onApplyAndStart,
+  onApplyAndStart, sensitivity, onSensitivity,
 }) => {
   const [draft, setDraft] = useState<MatchConfig>(currentConfig);
   const [balkline, setBalkline] = useState(showBalklineZones);
@@ -221,7 +223,9 @@ export const MatchConfigModal: React.FC<MatchConfigModalProps> = ({
       }
     >
       <div className="space-y-5">
-        {/* 1. Discipline selector */}
+        <label className="flex items-center gap-4 text-sm text-amber-200">Độ nhạy ngắm · {Math.round(sensitivity*100)}%
+          <input className="min-w-0 flex-1 h-10 accent-amber-400" type="range" min="0.25" max="2" step="0.05" value={sensitivity} onChange={e=>onSensitivity(Number(e.target.value))}/>
+        </label>
         <div>
           <SectionHeading>Thể loại thi đấu quốc tế</SectionHeading>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

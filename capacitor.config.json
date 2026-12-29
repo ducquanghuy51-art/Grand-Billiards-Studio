@@ -1,0 +1,9 @@
+{
+  "appId": "com.ducquanghuy51.grandbilliardsstudio",
+  "appName": "Grand Billiards Studio",
+  "webDir": "dist",
+  "backgroundColor": "#080b10",
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -317,7 +317,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Main Left Hero Lockup & Illustrated Discipline Selector */}
-      <div className="relative z-10 flex flex-col justify-center px-5 sm:px-9 py-2 max-w-[660px] overflow-y-auto studio-scroll">
+      <div className="discipline relative z-10 flex flex-col justify-center px-5 sm:px-9 py-2 max-w-[660px] overflow-y-auto studio-scroll">
         {/* Bespoke inline SVG Title Lockup */}
         <svg
           viewBox="0 0 540 116"
@@ -470,7 +470,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Flat borderless control hint in bottom safe margin */}
       <div className="relative z-10 px-5 sm:px-9 pb-2.5 text-[10.5px] sm:text-xs text-stone-400 flex items-center justify-between gap-4">
         <span className="truncate">
-          Rê chuột ngắm · Nhấn giữ hoặc kéo ngược nạp lực, thả để đánh · Chuột phải xoay góc · Shift vi chỉnh
+          {matchMedia('(pointer: coarse)').matches ? 'Vuốt ngắm · Giữ hai ngón, kéo ngón đầu để xoay · Kéo lực về 0 để hủy' : 'Rê chuột ngắm · Giữ để nạp lực · Chuột phải xoay góc · Shift vi chỉnh'}
         </span>
         <span className="hidden sm:inline text-stone-500 whitespace-nowrap shrink-0">
           Enter / Space để bắt đầu

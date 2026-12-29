@@ -148,6 +148,9 @@ export class StudioScene {
     this.resolvedTheme = resolveVenueTheme(this.appearance);
     this.onPullPowerPreview = opts.onPullPowerPreview;
     this.isSoftwareGl = detectSoftwareWebGL();
+    if (this.isSoftwareGl && document.documentElement.classList.contains('native')) {
+      throw new Error('GPU WebGL2 không khả dụng. Hãy cập nhật Android System WebView và mở lại ứng dụng.');
+    }
 
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
@@ -367,6 +370,9 @@ export class StudioScene {
 
   private handlePhysicsEvent(ev: PhysicsEvent): void {
     this.foley.playPhysicsEvent(ev);
+    if (ev.type === 'cue_hit' || ev.type === 'pocket_drop' || (ev.type === 'ball_ball' && ev.speed > 0.6)) {
+      this.onImpact?.(ev.type);
+    }
 
     // Stamp authentic subtle chalk/burn mark on live Simonis cloth on strong strikes & jumps!
     if (this.tableRig) {
@@ -409,6 +415,8 @@ export class StudioScene {
   public setPaused(paused: boolean): void {
     this.isPaused = paused;
     if (paused) {
+      this.onBlur();
+      this.setPullPowerPreview(0);
       this.foley.updateRollingSpeed(0);
       this.keysHeld.clear();
     }
@@ -513,11 +521,11 @@ export class StudioScene {
     this.foley.unlock();
     this.pullPowerNorm = 0;
     this.onPullPowerPreview?.(0, 0);
-    if (powerNorm < 0.03) return;
+    if (powerNorm < 0.03 || this.isPaused || this.isTitleScreen || this.hidden || this.lost) return;
     if (this.session.shoot(powerNorm)) {
       this.cueRig.triggerStrikeAnimation(powerNorm);
       // Haptic feedback proportional to power on supported mobile devices
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      if (!this.onImpact && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(Math.round(12 + powerNorm * 34));
       }
     }
@@ -619,7 +627,7 @@ export class StudioScene {
   // ---- MAIN LOOP WITH SOFTWARE-WEBGL `afterDraw()` GUARD ----
 
   private scheduleNextFrame(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.hidden || this.lost) return;
     if (this.isSoftwareGl) {
       this.afterDraw(() => this.tick());
     } else {
@@ -628,7 +636,7 @@ export class StudioScene {
   }
 
   private afterDraw(cb: () => void): void {
-    if (this.disposed) return;
+    if (this.disposed || this.hidden || this.lost) return;
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.fenceSync === 'function') {
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -653,7 +661,7 @@ export class StudioScene {
   }
 
   private tick(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.hidden || this.lost) return;
     const now = performance.now();
     const rawDt = (now - this.lastTimestamp) / 1000;
     this.lastTimestamp = now;
@@ -700,7 +708,7 @@ export class StudioScene {
           // Promote touch_pending -> direct_charge once hold threshold engages
           if (this.pointerMode === 'touch_pending' && ds.mode === 'hold_ramp') {
             this.pointerMode = 'direct_charge';
-            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            if (!this.onImpact && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
               navigator.vibrate(12);
             }
           }
@@ -712,7 +720,7 @@ export class StudioScene {
 
           if (ds.crossedNotch !== null) {
             this.foley.playStrokeNotch(ds.crossedNotch);
-            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            if (!this.onImpact && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
               navigator.vibrate(7);
             }
           }
@@ -880,6 +888,15 @@ export class StudioScene {
       return;
     }
 
+    if (this.activePointerId !== null) {
+      if (e.pointerType === 'touch') {
+        this.directStroke.reset();
+        this.setPullPowerPreview(0);
+        this.pointerMode = 'orbit';
+        this.pointerMovedDist = 10;
+      }
+      return;
+    }
     this.activePointerId = e.pointerId;
     this.renderer.domElement.setPointerCapture?.(e.pointerId);
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
@@ -1010,7 +1027,7 @@ export class StudioScene {
         this.directStroke.reset();
         this.pointerMode = 'aim';
         const fineScale = e.shiftKey ? 0.0008 : 0.0052;
-        this.session.aimAngle += dx * fineScale;
+        this.session.aimAngle += dx * fineScale * (e.pointerType === 'touch' ? this.sensitivity : 1);
       } else {
         this.directStroke.updatePointer(e.clientX, e.clientY);
       }
@@ -1025,7 +1042,7 @@ export class StudioScene {
 
     if (this.pointerMode === 'aim' && this.session.phase === 'aiming') {
       const fineScale = e.shiftKey ? 0.0008 : 0.0052;
-      this.session.aimAngle += dx * fineScale;
+      this.session.aimAngle += dx * fineScale * (e.pointerType === 'touch' ? this.sensitivity : 1);
       // Gentle vertical drag adjusts orbit pitch slightly when in orbit_3d mode
       if (this.cameraDirector.mode === 'orbit_3d' && Math.abs(dy) > Math.abs(dx) * 1.6) {
         this.cameraDirector.adjustOrbit(0, dy * 0.003);
@@ -1147,8 +1164,42 @@ export class StudioScene {
     this.draggedBallId = null;
   };
 
+  public sensitivity = 1;
+  public onImpact?: (kind: string) => void;
+  private hidden = false;
+  private lost = false;
+  private stopLoop() {
+    if (this.isSoftwareGl) clearTimeout(this.frameId);
+    else cancelAnimationFrame(this.frameId);
+    this.onBlur();
+    this.setPullPowerPreview(0);
+    this.foley.updateRollingSpeed(0);
+  }
+  public setHidden(value: boolean) {
+    if (value === this.hidden || this.disposed) return;
+    this.hidden = value;
+    if (value) this.stopLoop();
+    else if (!this.lost) {
+      this.lastTimestamp = performance.now();
+      this.scheduleNextFrame();
+    }
+  }
   private readonly onWebGLContextLost = (e: Event): void => {
     e.preventDefault();
+    this.lost = true;
+    this.stopLoop();
+    window.dispatchEvent(new Event('studio-lost'));
+  };
+  private readonly onRestored = () => {
+    if (this.disposed || !this.lost) return;
+    // Three has reinitialized the GL state. PMREM is a GPU-only render target.
+    this.envMapTexture?.dispose();
+    this.envMapTexture = createOverheadSoftboxPMREM(this.renderer, this.resolvedTheme);
+    this.scene.environment = this.envMapTexture;
+    this.lastTimestamp = performance.now();
+    this.lost = false;
+    window.dispatchEvent(new Event('studio-restored'));
+    if (!this.hidden) this.scheduleNextFrame();
   };
 
   private attachEvents(): void {
@@ -1159,6 +1210,7 @@ export class StudioScene {
     window.addEventListener('pointercancel', this.onBlur);
     dom.addEventListener('wheel', this.onWheel, { passive: true });
     dom.addEventListener('contextmenu', this.onContextMenu);
+    dom.addEventListener('webglcontextrestored', this.onRestored);
     dom.addEventListener('webglcontextlost', this.onWebGLContextLost);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -1169,6 +1221,8 @@ export class StudioScene {
         const w = Math.max(1, Math.floor(entry.contentRect.width));
         const h = Math.max(1, Math.floor(entry.contentRect.height));
         this.cameraDirector.resize(w, h);
+        const ratio = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+        if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
         this.renderer.setSize(w, h);
       }
     });
@@ -1187,6 +1241,7 @@ export class StudioScene {
     window.removeEventListener('pointercancel', this.onBlur);
     dom.removeEventListener('wheel', this.onWheel);
     dom.removeEventListener('contextmenu', this.onContextMenu);
+    dom.removeEventListener('webglcontextrestored', this.onRestored);
     dom.removeEventListener('webglcontextlost', this.onWebGLContextLost);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);

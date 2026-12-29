@@ -63,3 +63,49 @@
 .studio-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(214, 178, 94, 0.55);
 }
+
+html,body,#root {touch-action:auto}
+canvas, aside, [aria-label="Thanh kéo lực đánh cơ"] {touch-action:none}
+.studio-scroll {touch-action:pan-y;overscroll-behavior:contain}
+.discipline {pointer-events:auto;justify-content:safe center}
+.discipline > * {flex-shrink:0}
+.results-link {position:fixed;right:1rem;bottom:2.7rem;z-index:30;background:#101622;color:#e8bf60;padding:10px 16px;border:1px solid #e8bf6055;border-radius:12px}
+.native .safe-top > div:first-child + div > div:has(>button[title*="PWA"]) {display:none}
+@media (pointer:coarse), (max-height:600px) {
+  aside [aria-label^="Tab kéo"] {width:90px}
+  aside [aria-label^="Bánh xe"] {width:32px}
+  aside [aria-label^="Thanh kéo"] span {font-size:10px}
+  aside button.group:not([aria-label^="Chế độ"]) {width:40px;height:40px}
+  aside button svg {min-width:17px;min-height:17px}
+  [aria-label="Điều khiển nhanh trận đấu"] button {min-width:42px;min-height:40px}
+  .discipline > svg {max-height:16dvh;width:auto;align-self:flex-start}
+}
+@media (max-height:650px) {
+  .discipline > p,.discipline [role=radio] > div:first-of-type,.discipline ~ div:last-child {display:none}
+  .discipline [role=radiogroup] {grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:8px}
+  .discipline [role=radio] {padding:6px;min-height:43px}
+  .discipline button:not([role=radio]) {padding:9px 14px}
+  .discipline {padding:4px 16px;width:min(83vw,620px)}
+  .results-link {bottom:12px;right:10px}
+  aside[aria-label] {top:72px;bottom:5px;gap:4px}
+  aside[aria-label^="Thanh góc"] > div:last-child {flex-direction:row;align-items:flex-end;gap:2px}
+  aside[aria-label^="Thanh góc"] > div:first-child,
+  aside[aria-label^="Thanh thao"] > div:first-child > div {flex-direction:row}
+  aside[aria-label^="Thanh thao"] > div:first-child {gap:2px}
+  aside [aria-label^="Bánh xe"],aside [aria-label^="Thanh kéo"] {height:clamp(80px,calc(100dvh - 245px),188px)}
+  aside button.group:not([aria-label^="Chế độ"]) {width:35px;height:35px}
+  aside [role=group] > div.h-px {display:none}
+  aside [role=group] {padding:2px}
+  .safe-top:has(> .max-w-4xl) {zoom:.82}
+}
+@media (max-height:380px) {
+  aside[aria-label] {top:58px}
+  aside button.group:not([aria-label^="Chế độ"]) {height:30px}
+  .discipline > svg {max-height:12dvh}
+  .discipline [role=radio] span {font-size:10px}
+  .safe-top:has(> .max-w-4xl) {zoom:.7}
+}
+@media (max-width:600px) {
+  .discipline {width:100%;padding:8px}
+  .results-link {bottom:6px}
+}

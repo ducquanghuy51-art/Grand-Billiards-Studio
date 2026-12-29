@@ -17,6 +17,29 @@ import {
 } from './ui/StudioModals';
 import { TitleScreen } from './ui/TitleScreen';
 
+import { App as NativeApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
+
+const native = Capacitor.isNativePlatform();
+function read<T>(key: string, fallback: T): T {
+  try { return JSON.parse(localStorage.getItem('gbs.' + key) || 'null') ?? fallback; }
+  catch { return fallback; }
+}
+function save(key: string, value: unknown) {
+  try { localStorage.setItem('gbs.' + key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+}
+let lastImpact = -Infinity;
+function pulse(kind: string) {
+  if (!native) return;
+  const now = performance.now();
+  if (kind === 'ball_ball' && now - lastImpact < 150) return;
+  lastImpact = now;
+  void Haptics.impact({style: kind === 'finish' ? ImpactStyle.Medium : ImpactStyle.Light}).catch(() => {});
+}
+const saved = read('config', DEFAULT_MATCH_CONFIG);
+const preferences = read('options', {muted:false, sensitivity:1, direct:true});
+
 type AppLifecycle = 'title' | 'playing' | 'paused' | 'gameover';
 type ActiveModal = 'match' | 'venue' | 'shotlog' | 'spin' | null;
 
@@ -46,11 +69,18 @@ export default function App() {
   const [appearance, setAppearance] = useState<CustomAppearanceState>(INITIAL_APPEARANCE);
   const [cameraMode, setCameraMode] = useState<CameraModeId>('orbit_3d');
   const [aimAssist, setAimAssist] = useState<AimAssistLevel>('standard');
-  const [directStrokeEnabled, setDirectStrokeEnabled] = useState(true);
+  const [directStrokeEnabled, setDirectStrokeEnabled] = useState(preferences.direct);
   const [spinState, setSpinState] = useState({ x: 0, y: 0, elev: 0 });
   const [showDiamondGrid, setShowDiamondGrid] = useState(false);
   const [showBalklineZones, setShowBalklineZones] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(preferences.muted);
+  const [sensitivity, setSensitivity] = useState(preferences.sensitivity);
+  const [failure, setFailure] = useState('');
+  const [lost, setLost] = useState(false);
+  const [archive, setArchive] = useState(false);
+  const [results, setResults] = useState(() => read<string[]>('results', []));
+  const finished = useRef(false);
+  const playing = useRef(false);
 
   // Unified single-slot modal controller
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
@@ -67,7 +97,7 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     const autostart = params.get('autostart') === '1';
-    const modeParam = params.get('mode') as GameModeId | null;
+    const modeParam = (params.get('mode') || saved.mode) as GameModeId;
     const initialMode: GameModeId =
       modeParam &&
       [
@@ -85,9 +115,11 @@ export default function App() {
 
     setSelectedTitleMode(initialMode);
 
-    const engine = new StudioScene({
+    let engine: StudioScene;
+    try {
+      engine = new StudioScene({
       container,
-      initialConfig: { mode: initialMode },
+      initialConfig: { ...saved, mode: initialMode },
       initialAppearance: INITIAL_APPEARANCE,
       onHudUpdate: (snap) => {
         setHud(snap);
@@ -100,7 +132,7 @@ export default function App() {
             elev: engineRef.current.session.elevationDeg,
           });
         }
-        if (snap.phase === 'match_over') {
+        if (playing.current && snap.phase === 'match_over') {
           setLifecycle('gameover');
         }
       },
@@ -146,7 +178,15 @@ export default function App() {
       },
     });
 
+    } catch (error) {
+      setFailure('Không thể khởi tạo cảnh 3D. ' + String(error));
+      return;
+    }
     engineRef.current = engine;
+    if (native) engine.onImpact = pulse;
+    engine.foley.setMuted(preferences.muted);
+    engine.sensitivity = preferences.sensitivity;
+    engine.setDirectStrokeEnabled(preferences.direct);
     setHud(engine.session.getHudSnapshot());
 
     if (autostart) {
@@ -161,13 +201,67 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    playing.current = lifecycle !== 'title';
+    if (engineRef.current) {
+      engineRef.current.sensitivity = sensitivity;
+      engineRef.current.setPaused(lifecycle === 'paused' || !!activeModal || lost);
+    }
+    save('options', {muted, sensitivity, direct:directStrokeEnabled});
+  }, [lifecycle, activeModal, lost, muted, sensitivity, directStrokeEnabled]);
+
+  useEffect(() => {
+    if (!hud) return;
+    save('config', hud.config);
+    if (lifecycle === 'title') return;
+    const score = hud.players.map(p => p.name + ' ' + p.framesWon + ' (' + p.frameScore + ')').join(' · ');
+    save('score', score);
+    if (hud.phase !== 'match_over') { finished.current = false; return; }
+    if (finished.current) return;
+    finished.current = true;
+    pulse('finish');
+    const rows = [new Date().toLocaleDateString('vi-VN') + ' · ' + hud.table.standard.toUpperCase() + ' · ' + score, ...read<string[]>('results', [])].slice(0,50);
+    save('results', rows);
+    setResults(rows);
+  }, [hud, lifecycle]);
+
+  useEffect(() => {
+    let background = false;
+    const suspend = (hidden: boolean) => {
+      const scene = engineRef.current;
+      if (hidden) {
+        if (playing.current) {
+          scene?.setPaused(true);
+          setLifecycle(prev => prev === 'playing' ? 'paused' : prev);
+        }
+      }
+      scene?.setHidden(hidden);
+    };
+    const visibility = () => suspend(document.hidden || background);
+    const onLost = () => { setLost(true); setLifecycle(p => p === 'playing' ? 'paused' : p); };
+    const restored = () => setLost(false);
+    window.addEventListener('studio-lost', onLost);
+    window.addEventListener('studio-restored', restored);
+    document.addEventListener('visibilitychange', visibility);
+    const listener = native && NativeApp.addListener('appStateChange', ({isActive}) => {
+      background = !isActive;
+      visibility();
+    });
+    return () => {
+      if (listener) void listener.then(h => h.remove());
+      window.removeEventListener('studio-lost', onLost);
+      window.removeEventListener('studio-restored', restored);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, []);
+
   const handleStartFromTitle = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    if (engine.session.config.mode !== selectedTitleMode) {
+    if (engine.session.phase === 'match_over' || engine.session.config.mode !== selectedTitleMode) {
       engine.startNewMatch({ mode: selectedTitleMode });
     }
     engine.enterGameplay();
@@ -218,6 +312,7 @@ export default function App() {
   // Global keyboard shortcuts (Enter/Space on title, Esc/P for Pause, M for Mute, C for Camera)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (archive) { if (e.key === 'Escape') setArchive(false); return; }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
       if (lifecycle === 'title' && activeModal === null) {
@@ -261,7 +356,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lifecycle, activeModal, handleStartFromTitle]);
+  }, [lifecycle, activeModal, archive, handleStartFromTitle]);
 
   const handleApplyMatchConfig = (nextConfig: MatchConfig, balkline: boolean) => {
     const engine = engineRef.current;
@@ -304,7 +399,7 @@ export default function App() {
   };
 
   const statusModalKind =
-    hud?.phase === 'match_over'
+    lifecycle === 'title' ? null : hud?.phase === 'match_over'
       ? 'match_over'
       : hud?.phase === 'frame_over'
         ? 'frame_over'
@@ -330,12 +425,39 @@ export default function App() {
     setLifecycle('title');
   };
 
+  const back = useRef(() => {});
+  back.current = () => {
+    if (archive) setArchive(false);
+    else if (activeModal) setActiveModal(null);
+    else if (lifecycle === 'title') void NativeApp.minimizeApp();
+    else if (lifecycle === 'playing' && !statusModalKind) handleTogglePause();
+    else handleReturnTitle();
+  };
+  useEffect(() => {
+    if (!native) return;
+    const listener = NativeApp.addListener('backButton', () => back.current());
+    return () => { void listener.then(h => h.remove()); };
+  }, []);
+
   return (
     <main className="relative w-full h-[100dvh] overflow-hidden bg-[#080b10]">
       {/* Isolated WebGL Canvas Container (never re-rendered by HUD updates!) */}
       <div ref={canvasMountRef} className="fixed inset-0 z-0" />
 
-      <OfflineIndicator />
+      {!native && <OfflineIndicator />}
+      {(failure || lost) && <div className="fixed inset-0 z-[100] grid place-content-center bg-slate-950 p-8 text-center" role="alert">
+        {failure || 'Đang khôi phục hình ảnh WebGL2…'}
+      </div>}
+      {lifecycle === 'title' && <button className="results-link" onClick={()=>setArchive(true)}>Lịch sử</button>}
+      {archive && <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4">
+        <section role="dialog" aria-label="Lịch sử" className="max-h-[85dvh] overflow-y-auto studio-scroll rounded-xl bg-slate-900 p-5">
+          <button className="float-right p-2 text-amber-300" onClick={()=>setArchive(false)}>Đóng</button>
+          <h2 className="mb-4 text-lg font-bold">Lịch sử thi đấu</h2>
+          <p>Tỷ số gần nhất · {read('score','Chưa có trận')}</p>
+          <p className="mb-3 text-xs text-slate-400">Số ván thắng (điểm trong ván)</p>
+          {results.map((r,i)=><p className="border-t border-white/10 py-2" key={i}>{r}</p>)}
+        </section>
+      </div>}
 
       {/* TITLE SCREEN OVERLAY */}
       {lifecycle === 'title' && hud && (
@@ -353,7 +475,7 @@ export default function App() {
         <>
           <BroadcastHUD
             hud={hud}
-            isPaused={lifecycle === 'paused'}
+            isPaused={lifecycle === 'paused' || lost || !!activeModal}
             onUseExtension={() => engineRef.current?.session.useShotClockExtension()}
             onDeclarePushOut={() => engineRef.current?.session.declarePushOut()}
             onConfirmBallInHand={() => engineRef.current?.session.confirmBallInHand()}
@@ -363,7 +485,7 @@ export default function App() {
 
           <ProControlsOverlay
             hud={hud}
-            isPaused={lifecycle === 'paused'}
+            isPaused={lifecycle === 'paused' || lost || !!activeModal}
             muted={muted}
             cameraMode={cameraMode}
             aimAssist={aimAssist}
@@ -420,7 +542,7 @@ export default function App() {
       {/* UNIFIED LUXURY STUDIO MODALS */}
       {hud && (
         <>
-          <MatchConfigModal
+          <MatchConfigModal sensitivity={sensitivity} onSensitivity={setSensitivity}
             open={activeModal === 'match'}
             currentConfig={hud.config}
             showBalklineZones={showBalklineZones}

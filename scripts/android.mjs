@@ -1,0 +1,49 @@
+import {execFileSync} from 'node:child_process';
+import {existsSync,readFileSync,writeFileSync,copyFileSync,readdirSync,rmSync} from 'node:fs';
+const app='android/app/', main=app+'src/main/', res=main+'res/';
+if(!existsSync('android')) execFileSync(process.execPath,['node_modules/@capacitor/cli/bin/capacitor','add','android'],{stdio:'inherit'});
+function patch(path,fn){
+  const before=readFileSync(path,'utf8'), after=fn(before);
+  if(after!==before) writeFileSync(path,after);
+}
+patch(main+'AndroidManifest.xml',s=>s.includes('android:screenOrientation=')?s:s
+  .replace('<application','<uses-feature android:glEsVersion="0x00030000" android:required="true"/>\n    <application android:hardwareAccelerated="true"')
+  .replace('<activity','<activity android:screenOrientation="sensorLandscape"')
+  .replace(/<uses-permission android:name="android.permission.INTERNET"\s*\/>/,''));
+patch(app+'build.gradle',s=>s.replace(/versionCode \d+/,'versionCode 1').replace(/versionName "[^"]*"/,'versionName "1.0.0"'));
+for (const dir of readdirSync(res)){
+  if(dir.startsWith('mipmap-') && !dir.includes('anydpi')){
+    for(const name of ['ic_launcher','ic_launcher_round','ic_launcher_foreground'])
+      copyFileSync('public/pwa-maskable-512x512.png',res+dir+'/'+name+'.png');
+  }
+  if(dir.startsWith('drawable') && existsSync(res+dir+'/splash.png')) rmSync(res+dir+'/splash.png');
+}
+copyFileSync('public/pwa-192x192.png',res+'drawable/studio_logo.png');
+writeFileSync(res+'drawable/splash.xml','<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/studio_bg"/><item><bitmap android:gravity="center" android:src="@drawable/studio_logo"/></item></layer-list>');
+writeFileSync(res+'values/studio.xml','<resources><color name="studio_bg">#080b10</color></resources>');
+patch(res+'values/styles.xml',s=>s.includes('windowSplashScreenBackground')?s:s.replace('<item name="android:background">@drawable/splash</item>','<item name="android:background">@drawable/splash</item><item name="windowSplashScreenBackground">@color/studio_bg</item><item name="windowSplashScreenAnimatedIcon">@drawable/studio_logo</item>'));
+const activity=main+'java/com/ducquanghuy51/grandbilliardsstudio/MainActivity.java';
+writeFileSync(activity,`package com.ducquanghuy51.grandbilliardsstudio;
+
+import android.os.Bundle;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        var web = getBridge().getWebView();
+        web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+        web.getSettings().setSupportZoom(false);
+        var root = findViewById(android.R.id.content);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            var bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+        ViewCompat.requestApplyInsets(root);
+    }
+}
+`);

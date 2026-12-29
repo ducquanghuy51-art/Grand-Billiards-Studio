@@ -163,8 +163,22 @@ export const ProControlsOverlay: React.FC<ProControlsOverlayProps> = ({
     hud.config.mode === 'shot_lab';
 
   // ---- TACTILE POWER PULL HANDLERS ----
+  const cancelPull = () => {
+    if (!pullingRef.current) return;
+    pullingRef.current = false;
+    pullPointerIdRef.current = null;
+    pullCurrentPowerRef.current = 0;
+    setPullCancelled(false);
+    onPullPreview(0);
+  };
+  React.useEffect(() => {
+    if (!canInteract) { cancelPull(); vernierDraggingRef.current = false; }
+    window.addEventListener('blur', cancelPull);
+    return () => window.removeEventListener('blur', cancelPull);
+  }, [canInteract]);
+
   const handlePullDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!canInteract) return;
+    if (!canInteract || !e.isPrimary) return;
     e.stopPropagation();
     pullingRef.current = true;
     pullPointerIdRef.current = e.pointerId;
@@ -200,7 +214,7 @@ export const ProControlsOverlay: React.FC<ProControlsOverlayProps> = ({
     const finalPower = pullCurrentPowerRef.current;
     pullCurrentPowerRef.current = 0;
     setPullCancelled(false);
-    if (finalPower >= 0.04) {
+    if (canInteract && finalPower >= 0.04) {
       onPullFire(finalPower);
     } else {
       onPullPreview(0);
@@ -209,7 +223,7 @@ export const ProControlsOverlay: React.FC<ProControlsOverlayProps> = ({
 
   // ---- VERNIER FINE-AIM WHEEL (0.05° precision) ----
   const handleVernierDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!canInteract) return;
+    if (!canInteract || !e.isPrimary) return;
     e.stopPropagation();
     vernierDraggingRef.current = true;
     vernierLastYRef.current = e.clientY;
@@ -549,7 +563,8 @@ export const ProControlsOverlay: React.FC<ProControlsOverlayProps> = ({
               onPointerDown={handlePullDown}
               onPointerMove={handlePullMove}
               onPointerUp={handlePullUp}
-              onPointerCancel={handlePullUp}
+              onPointerCancel={cancelPull}
+              onLostPointerCapture={cancelPull}
               aria-label="Thanh kéo lực đánh cơ"
               title="Kéo xuống để rút cơ, thả để đánh, kéo lên trên để hủy"
               className={`relative flex-1 min-w-0 h-[146px] sm:h-[188px] rounded-lg border-[1.5px] overflow-hidden flex flex-col items-center justify-between py-1.5 cursor-ns-resize transition-opacity ${
