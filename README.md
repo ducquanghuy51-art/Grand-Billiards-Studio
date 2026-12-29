@@ -1,6 +1,6 @@
 # Grand Billiards Studio
 
-Bản Android 1.0.0 (1) · `com.ducquanghuy51.grandbilliardsstudio`. React 19, Vite, Three.js WebGL2 và Capacitor 8. Dùng chung cảnh 3D, camera, luật và bộ mô phỏng với bản web.
+Bản Android 1.1.0 (2) · `com.ducquanghuy51.grandbilliardsstudio`. React 19, Vite, Three.js WebGL2 và Capacitor 8. Dùng chung cảnh 3D, camera, luật và bộ mô phỏng với bản web.
 
 ## Chạy trên web
 
@@ -45,3 +45,9 @@ Cài JDK 21, Android Studio, Android SDK Platform 36, Build Tools 36 và Platfor
 - Bật chế độ máy bay trước khi mở. Kiểm tra chữ Việt, tiếng cơ, tiếng va bi, cả tám thể thức, chuyển sân và xem lại. Font đóng gói từ Fontsource. Mô hình, bản đồ vật liệu và môi trường PMREM được tạo bằng mã, âm thanh tổng hợp bằng Web Audio. Không cần tải HDR hoặc mô hình bên ngoài.
 - Dùng WebView cập nhật, tăng tốc phần cứng và GPU hỗ trợ WebGL2. Kiểm tra phản xạ đèn trên bi, vân gỗ, nỉ và dấu lơ, bóng tiếp xúc và bóng đổ, đường ngắm, số bi, camera và spin. Giữ DPR gốc tối đa 2, ACES 1.16, sRGB, bóng PCFSoft 1024², khử răng cưa và mức lọc gốc. Nếu nhận diện phần mềm trên Android, ứng dụng báo lỗi để tránh tự giảm chất lượng. Khi mất context, đợi WebGL phục hồi rồi bấm tiếp tục.
 - Đo khung hình bằng Performance trong Chrome DevTools trên bản debug khi phá bi, đổi camera và xem lại. Theo dõi bộ nhớ sau nhiều lần đổi bàn. Nếu gặp màn hình đen, ghi lại mẫu máy, phiên bản WebView, console và logcat trước khi thay đổi cấu hình đồ họa.
+
+### Kiểm tra bản 1.1.0
+
+Khi hệ thống cấp cửa sổ dọc, LandscapeHost xoay WebView 90° và hoán đổi kích thước đo. Android tự chuyển tọa độ chạm. Không cần thay đổi khóa xoay của hệ thống. Tệp tablet-check dùng mã gói riêng để đo trên thiết bị mà không thay thế bản chính.
+
+Các chi tiết bàn cố định cùng vật liệu được gộp khi tạo bàn. Kiểm tra bóng của cơ lúc kéo lực, bi khi lăn, khi đổi bàn và sau khôi phục WebGL. Bản đồ độ sâu được dùng lại chỉ khi các vật thể đổ bóng và ánh sáng giữ nguyên. Đo FPS bằng requestAnimationFrame riêng cho từng tình huống, cùng hướng màn hình, DPR, kích thước canvas và trạng thái máy.

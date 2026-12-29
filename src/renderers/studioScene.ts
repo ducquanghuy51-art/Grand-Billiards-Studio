@@ -236,6 +236,33 @@ export class StudioScene {
     this.scheduleNextFrame();
   }
 
+  // A fixed directional light's depth map is camera-independent. Check all
+  // dynamic casters after Three updates their world matrices, before shadow pass.
+  private casters: {mesh: THREE.Mesh; world: THREE.Matrix4; visible: boolean}[] = [];
+  private refreshCasters() {
+    this.casters.length = 0;
+    this.scene.traverse(node => {
+      if (node instanceof THREE.Mesh && node.castShadow) {
+        this.casters.push({mesh:node, world:new THREE.Matrix4(), visible:false});
+      }
+    });
+    this.keyLight.shadow.needsUpdate = true;
+  }
+  private readonly checkShadows = () => {
+    const shadow = this.keyLight.shadow;
+    for (let i=0; i<this.casters.length; i++) {
+      const item = this.casters[i];
+      let node: THREE.Object3D | null = item.mesh;
+      while (node && node.visible) node = node.parent;
+      const visible = node === null;
+      if (visible !== item.visible || (visible && !item.world.equals(item.mesh.matrixWorld))) {
+        item.world.copy(item.mesh.matrixWorld);
+        item.visible = visible;
+        shadow.needsUpdate = true;
+      }
+    }
+  };
+
   private setupLighting(): void {
     this.scene.background = new THREE.Color(this.resolvedTheme.arenaBgHex);
     this.scene.fog = new THREE.FogExp2(this.resolvedTheme.arenaBgHex, 0.075);
@@ -265,6 +292,10 @@ export class StudioScene {
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.015;
     this.scene.add(this.keyLight);
+    if (!this.isSoftwareGl) {
+      this.keyLight.shadow.autoUpdate = false;
+      this.scene.onBeforeRender = this.checkShadows;
+    }
 
     this.rimLight = new THREE.DirectionalLight(0xc8dcff, 0.72);
     this.rimLight.position.set(-2.5, 2.8, -2.4);
@@ -306,6 +337,7 @@ export class StudioScene {
       this.showBalklineZones && this.session.config.mode === 'carom_libre'
     );
     this.scene.add(this.tableRig.group);
+    this.refreshCasters();
 
     // Place 3D Chalk Cube flush on rail deck
     this.cueRig.placeChalkOnTableCorner(
@@ -366,6 +398,7 @@ export class StudioScene {
 
       this.ballNodes.set(ball.id, { mesh, shadow, texture, material });
     }
+    this.refreshCasters();
   }
 
   private handlePhysicsEvent(ev: PhysicsEvent): void {
@@ -626,12 +659,13 @@ export class StudioScene {
 
   // ---- MAIN LOOP WITH SOFTWARE-WEBGL `afterDraw()` GUARD ----
 
+  private readonly nextTick = () => this.tick();
   private scheduleNextFrame(): void {
     if (this.disposed || this.hidden || this.lost) return;
     if (this.isSoftwareGl) {
       this.afterDraw(() => this.tick());
     } else {
-      this.frameId = requestAnimationFrame(() => this.tick());
+      this.frameId = requestAnimationFrame(this.nextTick);
     }
   }
 
@@ -1197,6 +1231,7 @@ export class StudioScene {
     this.envMapTexture = createOverheadSoftboxPMREM(this.renderer, this.resolvedTheme);
     this.scene.environment = this.envMapTexture;
     this.lastTimestamp = performance.now();
+    this.keyLight.shadow.needsUpdate = true;
     this.lost = false;
     window.dispatchEvent(new Event('studio-restored'));
     if (!this.hidden) this.scheduleNextFrame();

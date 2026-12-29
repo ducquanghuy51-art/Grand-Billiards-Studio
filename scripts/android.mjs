@@ -10,7 +10,7 @@ patch(main+'AndroidManifest.xml',s=>s.includes('android:screenOrientation=')?s:s
   .replace('<application','<uses-feature android:glEsVersion="0x00030000" android:required="true"/>\n    <application android:hardwareAccelerated="true"')
   .replace('<activity','<activity android:screenOrientation="sensorLandscape"')
   .replace(/<uses-permission android:name="android.permission.INTERNET"\s*\/>/,''));
-patch(app+'build.gradle',s=>s.replace(/versionCode \d+/,'versionCode 1').replace(/versionName "[^"]*"/,'versionName "1.0.0"'));
+patch(app+'build.gradle',s=>s.replace(/versionCode \d+/,'versionCode 2').replace(/versionName "[^"]*"/,'versionName "1.1.0"'));
 for (const dir of readdirSync(res)){
   if(dir.startsWith('mipmap-') && !dir.includes('anydpi')){
     for(const name of ['ic_launcher','ic_launcher_round','ic_launcher_foreground'])
@@ -26,16 +26,50 @@ const activity=main+'java/com/ducquanghuy51/grandbilliardsstudio/MainActivity.ja
 writeFileSync(activity,`package com.ducquanghuy51.grandbilliardsstudio;
 
 import android.os.Bundle;
+import android.content.Context;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.content.pm.ActivityInfo;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    // Android can ignore orientation requests on large displays. Rotate the native
+    // view so Android maps pointer coordinates and WebView measures landscape.
+    static final class LandscapeHost extends FrameLayout {
+        LandscapeHost(Context context) { super(context); }
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            int w = MeasureSpec.getSize(wSpec), h = MeasureSpec.getSize(hSpec);
+            setMeasuredDimension(w, h);
+            getChildAt(0).measure(MeasureSpec.makeMeasureSpec(Math.max(w,h), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(Math.min(w,h), MeasureSpec.EXACTLY));
+        }
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            View view = getChildAt(0);
+            int w = r-l, h = b-t;
+            view.layout(0,0,Math.max(w,h),Math.min(w,h));
+            view.setPivotX(0);
+            view.setPivotY(0);
+            view.setRotation(h>w ? 90f : 0f);
+            view.setTranslationX(h>w ? w : 0);
+        }
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         var web = getBridge().getWebView();
         web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         web.getSettings().setSupportZoom(false);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        var parent = (ViewGroup) web.getParent();
+        int index = parent.indexOfChild(web);
+        var params = web.getLayoutParams();
+        parent.removeView(web);
+        var host = new LandscapeHost(this);
+        host.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        parent.addView(host, index, params);
         var root = findViewById(android.R.id.content);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             var bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()

@@ -15,6 +15,7 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TableGeometrySpec } from '../core/tableGeometry';
 import { VenueThemeSpec, hslToCss } from '../themes/venueThemes';
 import {
@@ -1154,6 +1155,38 @@ export function buildChampionshipTable(
   outerRing.rotation.x = -Math.PI / 2;
   outerRing.position.y = -table.tableHeight + 0.004;
   group.add(outerRing);
+
+  // Batch only immobile opaque parts with identical material and shadow flags.
+  // Leave raycast targets, cloth, hidden parts and transparent sorting untouched.
+  const batches = new Map<string, THREE.Mesh[]>();
+  group.updateMatrixWorld(true);
+  group.traverseVisible(obj => {
+    if (!(obj instanceof THREE.Mesh) || obj === clothPlane || pocketClickTargets.includes(obj)
+      || Array.isArray(obj.material) || obj.material.transparent || !obj.material.visible
+      || obj.children.length || obj.matrixWorld.determinant() <= 0) return;
+    const key = [obj.material.uuid, obj.castShadow, obj.receiveShadow, obj.renderOrder,
+      !!obj.geometry.index, Object.keys(obj.geometry.attributes).sort().join(',')].join(':');
+    if (!batches.has(key)) batches.set(key, []);
+    batches.get(key)!.push(obj);
+  });
+  for (const meshes of batches.values()) {
+    if (meshes.length < 2) continue;
+    const parts = meshes.map(mesh => mesh.geometry.clone().applyMatrix4(mesh.matrixWorld));
+    const merged = mergeGeometries(parts, false);
+    parts.forEach(part => part.dispose());
+    if (!merged) continue;
+    const first = meshes[0];
+    const combined = new THREE.Mesh(trackGeo(merged), first.material);
+    combined.castShadow = first.castShadow;
+    combined.receiveShadow = first.receiveShadow;
+    combined.renderOrder = first.renderOrder;
+    meshes.forEach(mesh => mesh.removeFromParent());
+    group.add(combined);
+  }
+  group.updateMatrixWorld(true);
+  group.traverse(obj => { obj.matrixAutoUpdate = false; obj.matrixWorldAutoUpdate = false; });
+  // Depth-test the carpet after the opaque table instead of shading covered pixels.
+  floor.renderOrder = 2;
 
   return {
     group,

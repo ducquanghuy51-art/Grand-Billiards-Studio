@@ -39,6 +39,16 @@ jobs:
           path: |
             android/app/build/outputs/apk/debug/app-debug.apk
             android/app/build/outputs/bundle/release/app-release.aab
+      - name: Isolated tablet benchmark APK
+        run: |
+          cd android
+          sed -i 's/applicationId "com.ducquanghuy51.grandbilliardsstudio"/applicationId "com.ducquanghuy51.grandbilliardsstudio.bench"/' app/build.gradle
+          grep -q 'studio.bench' app/build.gradle
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tablet-check
+          path: android/app/build/outputs/apk/debug/app-debug.apk
       - if: always() && hashFiles('dist/index.html') != ''
         run: npx playwright install --with-deps chromium && npm run test:gpu
       - uses: actions/upload-artifact@v4
