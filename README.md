@@ -7,7 +7,7 @@ Bản Android 1.0.0 (1) · `com.ducquanghuy51.grandbilliardsstudio`. React 19, V
 Cài Node.js 24 và npm. Tại thư mục dự án chạy các lệnh sau.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -32,7 +32,7 @@ Bài kiểm tra trình duyệt dùng Chromium SwiftShader để thử bố cục
 
 ## Dựng Android
 
-Cài JDK 21, Android Studio, Android SDK Platform 36, Build Tools 36 và Platform Tools. Đặt JAVA_HOME và ANDROID_HOME đúng thư mục. Chạy `npm install` rồi `npm run android:sync`. Lệnh này build web, tạo dự án Gradle bằng Capacitor lần đầu, áp dụng cấu hình trong `scripts/android.mjs` và sao chép dist vào app. Thay đổi mã native do script quản lý ở tệp này để lần đồng bộ tiếp theo giữ được thay đổi.
+Cài JDK 21, Android Studio, Android SDK Platform 36, Build Tools 36 và Platform Tools. Đặt JAVA_HOME và ANDROID_HOME đúng thư mục. Chạy `npm ci` rồi `npm run android:sync`. Lệnh này build web, tạo dự án Gradle bằng Capacitor lần đầu, áp dụng cấu hình trong `scripts/android.mjs` và sao chép dist vào app. Thay đổi mã native do script quản lý ở tệp này để lần đồng bộ tiếp theo giữ được thay đổi.
 
 - Android Studio: chạy `npm run android:open`, chờ Gradle sync, chọn Build APK hoặc Generate Signed Bundle / APK và chọn Android App Bundle cho bản phát hành.
 - Dòng lệnh trên Linux/macOS: `cd android`, `chmod +x gradlew`, `./gradlew assembleDebug bundleRelease`. Trên Windows dùng `.\gradlew.bat assembleDebug bundleRelease`.

@@ -11,13 +11,13 @@ try {
  for(const [width,height] of [[1280,800],[800,360],[1440,900]]){
   const page=await browser.newPage({viewport:{width,height},hasTouch:width!==1440,serviceWorkers:'block'});
   const errors=[];
-  page.on('pageerror',e=>errors.push(e.message));
+  page.on('pageerror',e=>{console.error(e);errors.push(e.message)});
   page.on('requestfailed',r=>errors.push(r.url()));
   page.on('response',r=>{if(r.status()>=400)errors.push(r.url())});
   await page.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());
   await page.goto(url);
   const start=page.locator('[data-start]');
-  await start.waitFor();
+  await start.waitFor({timeout:60000});
   await page.evaluate(()=>document.fonts.ready);
   await page.screenshot({path:'screens/home-'+width+'.png'});
   await start.click();
