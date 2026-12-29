@@ -1,0 +1,6 @@
+{
+  "name": "Grand Billiards Studio 3D — Championship Edition",
+  "description": "Championship 3D billiards studio with 6-DOF spin physics, Pool 8/9/10-Ball, UMB Carom 3-Cushion & Libre, Snooker 6/15-Red, procedural PBR studio graphics, and Web Audio foley.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
