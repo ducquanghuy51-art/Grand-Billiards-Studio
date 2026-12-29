@@ -63,6 +63,10 @@ public class MainActivity extends BridgeActivity {
         web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         web.getSettings().setSupportZoom(false);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        // Prefer the display's native 60 Hz mode for even frame pacing.
+        var windowParams = getWindow().getAttributes();
+        windowParams.preferredRefreshRate = 60f;
+        getWindow().setAttributes(windowParams);
         var parent = (ViewGroup) web.getParent();
         int index = parent.indexOfChild(web);
         var params = web.getLayoutParams();

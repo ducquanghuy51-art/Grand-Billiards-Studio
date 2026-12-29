@@ -632,6 +632,10 @@ export class PhysicsEngine {
         const pocket = table.pockets[p];
         const dx = b.x - pocket.x;
         const dz = b.z - pocket.z;
+        // Broad phase only. Outside this square neither the drop nor the
+        // mouth/jaw test can pass. Keep the exact distance at every contact.
+        const reach = Math.max(pocket.dropRadius, pocket.mouthRadius + R * 0.85);
+        if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
         const dist = Math.hypot(dx, dz);
 
         // Pocket Drop Check (ball falls into pocket when center passes lip)

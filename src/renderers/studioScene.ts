@@ -240,6 +240,7 @@ export class StudioScene {
   // dynamic casters after Three updates their world matrices, before shadow pass.
   private casters: {mesh: THREE.Mesh; world: THREE.Matrix4; visible: boolean}[] = [];
   private refreshCasters() {
+    this.idleValid = false;
     this.casters.length = 0;
     this.scene.traverse(node => {
       if (node instanceof THREE.Mesh && node.castShadow) {
@@ -446,6 +447,7 @@ export class StudioScene {
   }
 
   public setPaused(paused: boolean): void {
+    this.idleValid = false;
     this.isPaused = paused;
     if (paused) {
       this.onBlur();
@@ -659,6 +661,60 @@ export class StudioScene {
 
   // ---- MAIN LOOP WITH SOFTWARE-WEBGL `afterDraw()` GUARD ----
 
+  // Only reuse a fully stationary picture. Continue polling input and advancing
+  // the simulation/shot clock at every animation frame, even on a cache hit.
+  private idleValid = false;
+  private idleIndex = 0;
+  private readonly idleValues = new Float64Array(512);
+  private idleChanged = false;
+  private remember(value: number) {
+    const index = this.idleIndex++;
+    if (this.idleValues[index] !== value) {
+      this.idleValues[index] = value;
+      this.idleChanged = true;
+    }
+  }
+  private sameIdleFrame(): boolean {
+    const s = this.session, rig = this.cueRig;
+    if (this.isTitleScreen || s.phase !== 'aiming' || this.directStroke.isActive ||
+        this.activePointerId !== null || this.pullPowerNorm || this.isKeyCharging ||
+        rig.dustPoints.visible || this.keysHeld.size || !rig.cuePivot.visible) {
+      this.idleValid = false;
+      return false;
+    }
+    this.idleChanged = !this.idleValid;
+    this.idleIndex = 0;
+    const cam = this.cameraDirector.camera;
+    this.remember(cam.position.x); this.remember(cam.position.y); this.remember(cam.position.z);
+    this.remember(cam.quaternion.x); this.remember(cam.quaternion.y);
+    this.remember(cam.quaternion.z); this.remember(cam.quaternion.w);
+    for (let i=0; i<16; i++) this.remember(cam.projectionMatrix.elements[i]);
+    this.remember(s.aimAngle); this.remember(s.spinX); this.remember(s.spinY);
+    this.remember(s.elevationDeg); this.remember(s.chalkLevel);
+    this.remember(s.ruleState.activePlayer);
+    this.remember(this.showDiamondGrid ? 1 : 0);
+    this.remember(rig.cueStickGroup.position.x);
+    this.remember(rig.cueStickGroup.position.y);
+    this.remember(rig.cueStickGroup.position.z);
+    if (this.idlePocket !== s.ruleState.calledPocketId || this.idleAssist !== this.aimAssistLevel) {
+      this.idlePocket = s.ruleState.calledPocketId;
+      this.idleAssist = this.aimAssistLevel;
+      this.idleChanged = true;
+    }
+    const balls = s.physics.balls;
+    this.remember(balls.length);
+    for (let i=0; i<balls.length; i++) {
+      const b = balls[i];
+      this.remember(b.x); this.remember(b.y); this.remember(b.z);
+      this.remember(b.quat.x); this.remember(b.quat.y);
+      this.remember(b.quat.z); this.remember(b.quat.w);
+      this.remember(b.pocketed ? 1 : 0); this.remember(b.dropProgress);
+    }
+    this.idleValid = true;
+    return !this.idleChanged;
+  }
+  private idlePocket: unknown;
+  private idleAssist?: AimAssistLevel;
   private readonly nextTick = () => this.tick();
   private scheduleNextFrame(): void {
     if (this.disposed || this.hidden || this.lost) return;
@@ -836,7 +892,7 @@ export class StudioScene {
       );
     }
 
-    this.renderer.render(this.scene, this.cameraDirector.camera);
+    if (!this.sameIdleFrame()) this.renderer.render(this.scene, this.cameraDirector.camera);
     this.scheduleNextFrame();
   }
 
@@ -1211,6 +1267,7 @@ export class StudioScene {
   }
   public setHidden(value: boolean) {
     if (value === this.hidden || this.disposed) return;
+    this.idleValid = false;
     this.hidden = value;
     if (value) this.stopLoop();
     else if (!this.lost) {
@@ -1220,6 +1277,7 @@ export class StudioScene {
   }
   private readonly onWebGLContextLost = (e: Event): void => {
     e.preventDefault();
+    this.idleValid = false;
     this.lost = true;
     this.stopLoop();
     window.dispatchEvent(new Event('studio-lost'));
@@ -1255,6 +1313,7 @@ export class StudioScene {
       for (const entry of entries) {
         const w = Math.max(1, Math.floor(entry.contentRect.width));
         const h = Math.max(1, Math.floor(entry.contentRect.height));
+        this.idleValid = false;
         this.cameraDirector.resize(w, h);
         const ratio = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
         if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
